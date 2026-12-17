@@ -201,14 +201,19 @@ extern int fake_uart_flush_count;
 /* What the driver last did to each GPIO pad, following ESP-IDF 5.5: gpio_reset_pin() leaves
  * it pulled up with input and output disabled; uart_set_pin() routes the UART TX signal to
  * it; gpio_set_direction(OUTPUT) routes the GPIO output register instead; and
- * uart_driver_delete() disables the TX output but leaves the routing. */
+ * uart_driver_delete() disables the TX output but leaves the routing, and resets the
+ * UART, which drops its line inversion. */
 typedef struct {
     int level;              // last gpio_set_level(), -1 if never set
     gpio_mode_t mode;
     gpio_pull_mode_t pull;
     bool uart_tx;           // output comes from the UART TX signal, not the level above
+    int pad;                // resulting level at the pad, -1 if floating or unknown
+    int pad_changes;        // times pad has changed
 } fake_gpio_t;
 extern fake_gpio_t fake_gpio[GPIO_NUM_MAX];
+/* Before IDF 5.4 uart_driver_delete() left the pins alone: set to get that behavior. */
+extern bool fake_uart_delete_keeps_pins;
 /* Writes of a whole Sec+ v2 frame; transmit_packet() flushes RX once after each. */
 extern int fake_uart_frames_written;
 /* Every uart_write_bytes() call, in order. A Sec+ v2 transmit is two writes: a single 0x00

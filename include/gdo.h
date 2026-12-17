@@ -181,6 +181,7 @@ esp_err_t gdo_init(const gdo_config_t *config);
 
 /**
  * @brief Stops and deletes the GDO driver and resets all state values to defaults.
+ * The TX pin is left driven at the UART idle level so that the opener doesn't see a button press.
  * @return ESP_OK on success, ESP_ERR_INVALID_STATE if the driver is not initialized.
 */
 esp_err_t gdo_deinit(void);

@@ -254,16 +254,37 @@ fake_gpio_t fake_gpio[GPIO_NUM_MAX];
 
 static int s_uart_tx_pin = -1;
 static bool s_uart_installed;
+static bool s_uart_tx_inverted;
+bool fake_uart_delete_keeps_pins;
+
+/* Recompute what the pad is at after a change to it; an idle UART drives its idle level. */
+static void update_pad(gpio_num_t pin) {
+    fake_gpio_t *g = &fake_gpio[pin];
+    int pad = -1;
+    if (g->mode & GPIO_MODE_OUTPUT) {
+        pad = g->uart_tx ? !s_uart_tx_inverted : g->level;
+    } else if (g->pull == GPIO_PULLUP_ONLY) {
+        pad = 1;
+    } else if (g->pull == GPIO_PULLDOWN_ONLY) {
+        pad = 0;
+    }
+    if (pad != g->pad) {
+        g->pad = pad;
+        g->pad_changes++;
+    }
+}
 
 esp_err_t gpio_reset_pin(gpio_num_t pin) {
     fake_gpio[pin].mode = GPIO_MODE_DISABLE;
     fake_gpio[pin].pull = GPIO_PULLUP_ONLY;
+    update_pad(pin);
     return ESP_OK;
 }
 int fake_gpio_level;
 int gpio_get_level(gpio_num_t pin) { (void)pin; return fake_gpio_level; }
 esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level) {
     fake_gpio[pin].level = (int)level;
+    update_pad(pin);
     return ESP_OK;
 }
 esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode) {
@@ -271,10 +292,12 @@ esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode) {
     if (mode & GPIO_MODE_OUTPUT) {
         fake_gpio[pin].uart_tx = false;
     }
+    update_pad(pin);
     return ESP_OK;
 }
 esp_err_t gpio_set_pull_mode(gpio_num_t pin, gpio_pull_mode_t pull) {
     fake_gpio[pin].pull = pull;
+    update_pad(pin);
     return ESP_OK;
 }
 esp_err_t gpio_install_isr_service(int flags) { (void)flags; return ESP_OK; }
@@ -291,10 +314,18 @@ esp_err_t uart_set_pin(uart_port_t num, int tx, int rx, int rts, int cts) {
         s_uart_tx_pin = tx;
         fake_gpio[tx].mode = GPIO_MODE_OUTPUT;
         fake_gpio[tx].uart_tx = true;
+        update_pad(tx);
     }
     return ESP_OK;
 }
-esp_err_t uart_set_line_inverse(uart_port_t num, uint32_t mask) { (void)num; (void)mask; return ESP_OK; }
+esp_err_t uart_set_line_inverse(uart_port_t num, uint32_t mask) {
+    (void)num;
+    s_uart_tx_inverted = mask & UART_SIGNAL_TXD_INV;
+    if (s_uart_tx_pin >= 0) {
+        update_pad(s_uart_tx_pin);
+    }
+    return ESP_OK;
+}
 esp_err_t uart_driver_install(uart_port_t num, int rx_size, int tx_size, int queue_size,
                               QueueHandle_t *queue, int flags) {
     (void)num; (void)rx_size; (void)tx_size; (void)flags;
@@ -306,9 +337,18 @@ esp_err_t uart_driver_install(uart_port_t num, int rx_size, int tx_size, int que
 }
 esp_err_t uart_driver_delete(uart_port_t num) {
     (void)num;
-    if (s_uart_installed && s_uart_tx_pin >= 0) {
-        fake_gpio[s_uart_tx_pin].mode = (gpio_mode_t)(fake_gpio[s_uart_tx_pin].mode & ~GPIO_MODE_OUTPUT);
+    if (!s_uart_installed) {
+        return ESP_OK;
+    }
+    int tx = s_uart_tx_pin;
+    if (tx >= 0 && !fake_uart_delete_keeps_pins) {
+        fake_gpio[tx].mode = (gpio_mode_t)(fake_gpio[tx].mode & ~GPIO_MODE_OUTPUT);
+        update_pad(tx);
         s_uart_tx_pin = -1;
+    }
+    s_uart_tx_inverted = false; // the peripheral is reset
+    if (tx >= 0) {
+        update_pad(tx);
     }
     s_uart_installed = false;
     return ESP_OK;
@@ -363,10 +403,12 @@ void fake_reset(void) {
     fake_on_queue_send = NULL;
     fake_on_idle = NULL;
     for (int i = 0; i < GPIO_NUM_MAX; i++) {
-        fake_gpio[i] = (fake_gpio_t){.level = -1, .pull = GPIO_FLOATING};
+        fake_gpio[i] = (fake_gpio_t){.level = -1, .pull = GPIO_FLOATING, .pad = -1};
     }
     s_uart_tx_pin = -1;
     s_uart_installed = false;
+    s_uart_tx_inverted = false;
+    fake_uart_delete_keeps_pins = false;
 }
 
 void fake_set_time_ms(uint32_t ms) { s_time_ms = ms; }
