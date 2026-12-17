@@ -254,6 +254,7 @@ fake_gpio_t fake_gpio[GPIO_NUM_MAX];
 
 static int s_uart_tx_pin = -1;
 static bool s_uart_installed;
+static QueueHandle_t s_uart_queue;
 static bool s_uart_tx_inverted;
 bool fake_uart_delete_keeps_pins;
 
@@ -330,8 +331,9 @@ esp_err_t uart_driver_install(uart_port_t num, int rx_size, int tx_size, int que
                               QueueHandle_t *queue, int flags) {
     (void)num; (void)rx_size; (void)tx_size; (void)flags;
     s_uart_installed = true;
+    s_uart_queue = xQueueCreate(queue_size, sizeof(uart_event_t));
     if (queue) {
-        *queue = xQueueCreate(queue_size, sizeof(uart_event_t));
+        *queue = s_uart_queue;
     }
     return ESP_OK;
 }
@@ -350,6 +352,8 @@ esp_err_t uart_driver_delete(uart_port_t num) {
     if (tx >= 0) {
         update_pad(tx);
     }
+    vQueueDelete(s_uart_queue); // the driver owns its event queue
+    s_uart_queue = NULL;
     s_uart_installed = false;
     return ESP_OK;
 }
