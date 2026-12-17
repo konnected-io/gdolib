@@ -308,6 +308,7 @@ esp_err_t gdo_init(const gdo_config_t *config) {
 
 /**
  * @brief Stops and deletes the GDO driver and resets all state values to defaults.
+ * The TX pin is left driven at the UART idle level so that the opener doesn't see a button press.
  * @return ESP_OK on success, ESP_ERR_INVALID_STATE if the driver is not initialized.
 */
 esp_err_t gdo_deinit(void) {
@@ -388,17 +389,36 @@ esp_err_t gdo_deinit(void) {
     g_status.door_position = -1;
     g_status.door_target = -1;
 
-    err = gpio_reset_pin(g_config.uart_tx_pin);
+    // Park TX at the UART idle level: gpio_reset_pin() would pull it up, which is a button press
+    // on an inverted line. uart_driver_delete() disables the output on IDF 5.4+, so the pull
+    // holds the level until TX is driven again.
+    uint32_t tx_idle = g_config.invert_uart ? 0 : 1;
+    err = gpio_set_pull_mode(g_config.uart_tx_pin, tx_idle ? GPIO_PULLUP_ONLY : GPIO_PULLDOWN_ONLY);
     if (err != ESP_OK) {
         goto done;
     }
 
-    err = gpio_reset_pin(g_config.uart_rx_pin);
+    err = gpio_set_level(g_config.uart_tx_pin, tx_idle);
+    if (err != ESP_OK) {
+        goto done;
+    }
+
+    err = gpio_set_direction(g_config.uart_tx_pin, GPIO_MODE_OUTPUT);
     if (err != ESP_OK) {
         goto done;
     }
 
     err = uart_driver_delete(g_config.uart_num);
+    if (err != ESP_OK) {
+        goto done;
+    }
+
+    err = gpio_set_direction(g_config.uart_tx_pin, GPIO_MODE_OUTPUT);
+    if (err != ESP_OK) {
+        goto done;
+    }
+
+    err = gpio_reset_pin(g_config.uart_rx_pin);
 
 done:
     return err;
