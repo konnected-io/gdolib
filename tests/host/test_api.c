@@ -146,6 +146,25 @@ static void test_forced_smart_panel_sync_times_out_without_transmitting(void) {
     CHECK_EQ(fake_tx_count, 0);
 }
 
+static void test_failed_v2_sync_does_not_leave_state_that_detects_v1_panel(void) {
+    start_gdo((gdo_test_opts_t){ .protocol = 0, .synced = false });
+
+    // Detection fell through to 2.0 and GET_STATUS was answered, but GET_OPENINGS never is.
+    g_status.protocol = GDO_PROTOCOL_SEC_PLUS_V2;
+    g_status.door = GDO_DOOR_STATE_CLOSED;
+    g_status.paired_devices.total_all = 3;
+    gdo_sync_task(NULL);
+    CHECK(!g_status.synced);
+    CHECK_EQ(g_status.protocol, 0);
+    CHECK_EQ(g_status.door, GDO_DOOR_STATE_UNKNOWN);
+    CHECK_EQ(g_status.paired_devices.total_all, GDO_PAIRED_DEVICE_COUNT_UNKNOWN);
+
+    // The host's retry finds no V1 traffic and must not report a smart panel.
+    gdo_sync_task(NULL);
+    CHECK(!g_status.synced);
+    CHECK(g_status.protocol != GDO_PROTOCOL_SEC_PLUS_V1_WITH_SMART_PANEL);
+}
+
 static void test_persisted_rolling_code_and_client_id_are_used(void) {
     // Hosts restore these from storage before start; the opener rejects stale codes.
     CHECK_EQ(gdo_set_client_id(0x1234), ESP_OK);
@@ -389,6 +408,7 @@ RUN_TESTS(
     TEST(test_get_status_snapshots),
     TEST(test_set_protocol),
     TEST(test_forced_smart_panel_sync_times_out_without_transmitting),
+    TEST(test_failed_v2_sync_does_not_leave_state_that_detects_v1_panel),
     TEST(test_persisted_rolling_code_and_client_id_are_used),
     TEST(test_duration_and_interval_validation),
     TEST(test_open_and_close_durations_are_measured),

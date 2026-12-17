@@ -1127,6 +1127,10 @@ done:
         }
     } else if (!g_protocol_forced) {
         g_status.protocol = 0;
+        // Detection restarts at 1.0 next time, where a known door state means a V1 panel was heard.
+        g_status.door = GDO_DOOR_STATE_UNKNOWN;
+        g_status.openings = 0;
+        memset(&g_status.paired_devices, GDO_PAIRED_DEVICE_COUNT_UNKNOWN, sizeof(g_status.paired_devices));
     }
 
     queue_event((gdo_event_t){GDO_EVENT_SYNC_COMPLETE});
