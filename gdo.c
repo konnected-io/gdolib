@@ -332,10 +332,8 @@ esp_err_t gdo_deinit(void) {
         gdo_tx_queue = NULL;
     }
 
-    if (gdo_event_queue) {
-        vQueueDelete(gdo_event_queue);
-        gdo_event_queue = NULL;
-    }
+    // The UART driver owns this queue and frees it in uart_driver_delete().
+    gdo_event_queue = NULL;
 
     if (motion_detect_timer) {
         esp_timer_delete(motion_detect_timer);
